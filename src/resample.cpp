@@ -58,12 +58,18 @@ float filter(const float* s, const float* c, int n) {
   return sum(_mm_add_ps(a, b));
 }
 
+// One line of input, zero padded so that the filter may read whole vectors.
+template <typename Wide>
+std::vector<Wide> scratch(const Program& p) {
+  return std::vector<Wide>(p.source + p.stride, Wide(0));
+}
+
 // Runs a horizontal program on every row. Each row is first widened into a
-// scratch line, zero padded so that the filter may read whole vectors.
+// scratch line.
 template <typename Wide, typename T, typename Write>
 void rows_h(const Program& p, const std::vector<Wide>& coeffs, T* dst, ptrdiff_t dst_pitch,
             const T* src, ptrdiff_t src_pitch, int height, int step, Write write) {
-  std::vector<Wide> line(p.source + p.stride, Wide(0));
+  std::vector<Wide> line = scratch<Wide>(p);
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < p.source; ++x)
       line[x] = static_cast<Wide>(src[x * step]);
@@ -124,8 +130,9 @@ Program::Program(int source, double offset, double length, int target, const Ker
   }
 }
 
-void resize_v(const Program& p, uint8_t* dst, ptrdiff_t dst_pitch,
+void resize_v(const Program& p, const ResampleKernel* simd, uint8_t* dst, ptrdiff_t dst_pitch,
               const uint8_t* src, ptrdiff_t src_pitch, int width) {
+  if (simd) return simd->v8(p.view(), dst, dst_pitch, src, src_pitch, width);
   const __m128i zero = _mm_setzero_si128();
   const __m128i half = _mm_set1_epi32(1 << (kFixedBits - 1));
   const int16_t* c = p.fixed.data();
@@ -162,8 +169,9 @@ void resize_v(const Program& p, uint8_t* dst, ptrdiff_t dst_pitch,
   }
 }
 
-void resize_v(const Program& p, uint16_t* dst, ptrdiff_t dst_pitch,
+void resize_v(const Program& p, const ResampleKernel* simd, uint16_t* dst, ptrdiff_t dst_pitch,
               const uint16_t* src, ptrdiff_t src_pitch, int width, int peak) {
+  if (simd) return simd->v16(p.view(), dst, dst_pitch, src, src_pitch, width, peak);
   const __m128i zero = _mm_setzero_si128();
   const __m128i bias32 = _mm_set1_epi32(32768);
   const __m128i bias16 = _mm_set1_epi16(-32768);
@@ -198,8 +206,9 @@ void resize_v(const Program& p, uint16_t* dst, ptrdiff_t dst_pitch,
   }
 }
 
-void resize_v(const Program& p, float* dst, ptrdiff_t dst_pitch,
+void resize_v(const Program& p, const ResampleKernel* simd, float* dst, ptrdiff_t dst_pitch,
               const float* src, ptrdiff_t src_pitch, int width) {
+  if (simd) return simd->v32(p.view(), dst, dst_pitch, src, src_pitch, width);
   const float* c = p.real.data();
   for (int y = 0; y < p.target; ++y, c += p.stride, dst = row(dst, dst_pitch)) {
     const float* top = row(src, p.start[y] * src_pitch);
@@ -224,20 +233,23 @@ void resize_v(const Program& p, float* dst, ptrdiff_t dst_pitch,
   }
 }
 
-void resize_h(const Program& p, uint8_t* dst, ptrdiff_t dst_pitch,
+void resize_h(const Program& p, const ResampleKernel* simd, uint8_t* dst, ptrdiff_t dst_pitch,
               const uint8_t* src, ptrdiff_t src_pitch, int height, int step, bool round) {
+  if (simd) return simd->h8(p.view(), dst, dst_pitch, src, src_pitch, height, step, round, scratch<int16_t>(p).data());
   const int bias = round ? 1 << (kFixedBits - 1) : 0;
   rows_h(p, p.fixed, dst, dst_pitch, src, src_pitch, height, step,
          [bias](int v) { return clip8((v + bias) >> kFixedBits); });
 }
 
-void resize_h(const Program& p, uint16_t* dst, ptrdiff_t dst_pitch,
+void resize_h(const Program& p, const ResampleKernel* simd, uint16_t* dst, ptrdiff_t dst_pitch,
               const uint16_t* src, ptrdiff_t src_pitch, int height, int step, int peak) {
+  if (simd) return simd->h16(p.view(), dst, dst_pitch, src, src_pitch, height, step, peak, scratch<float>(p).data());
   rows_h(p, p.real, dst, dst_pitch, src, src_pitch, height, step,
          [peak](float v) { return clip16(v, float(peak)); });
 }
 
-void resize_h(const Program& p, float* dst, ptrdiff_t dst_pitch,
+void resize_h(const Program& p, const ResampleKernel* simd, float* dst, ptrdiff_t dst_pitch,
               const float* src, ptrdiff_t src_pitch, int height) {
+  if (simd) return simd->h32(p.view(), dst, dst_pitch, src, src_pitch, height, scratch<float>(p).data());
   rows_h(p, p.real, dst, dst_pitch, src, src_pitch, height, 1, [](float v) { return v; });
 }

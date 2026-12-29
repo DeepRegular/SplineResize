@@ -25,11 +25,16 @@ int chroma_shift_v(const VideoInfo& vi) {
   return subsampled(vi) ? vi.GetPlaneHeightSubsampling(PLANAR_U) : 0;
 }
 
+const ResampleKernel* pick(int cpu) {
+  if ((cpu & CPUF_AVX2) && (cpu & CPUF_FMA3)) return &resample_avx2;
+  return cpu & CPUF_AVX ? &resample_avx : cpu & CPUF_SSE4_1 ? &resample_sse41 : nullptr;
+}
+
 class Resize : public GenericVideoFilter {
 public:
   Resize(PClip child, bool horizontal, double offset, double length, int target,
          const Kernel& kernel, IScriptEnvironment* env)
-      : GenericVideoFilter(child), horizontal_(horizontal) {
+      : GenericVideoFilter(child), horizontal_(horizontal), simd_(pick(env->GetCPUFlags())) {
     try {
       env->CheckVersion(8);
       has_properties_ = true;
@@ -105,10 +110,10 @@ private:
     const int dp = dst->GetPitch(id), sp = src->GetPitch(id);
     const int width = dst->GetRowSize(id) / vi.ComponentSize();
     switch (vi.ComponentSize()) {
-    case 1: resize_v(p, d, dp, s, sp, width); break;
-    case 2: resize_v(p, reinterpret_cast<uint16_t*>(d), dp,
+    case 1: resize_v(p, simd_, d, dp, s, sp, width); break;
+    case 2: resize_v(p, simd_, reinterpret_cast<uint16_t*>(d), dp,
                      reinterpret_cast<const uint16_t*>(s), sp, width, peak()); break;
-    default: resize_v(p, reinterpret_cast<float*>(d), dp,
+    default: resize_v(p, simd_, reinterpret_cast<float*>(d), dp,
                       reinterpret_cast<const float*>(s), sp, width); break;
     }
   }
@@ -123,12 +128,12 @@ private:
       // SplineResize v0.2 truncates RGB24/RGB32 here instead of rounding. Kept,
       // so that existing scripts give the same picture.
       const bool round = !(vi.IsRGB24() || vi.IsRGB32());
-      resize_h(p, d + first, dp, s + first, sp, height, step, round);
+      resize_h(p, simd_, d + first, dp, s + first, sp, height, step, round);
       break;
     }
-    case 2: resize_h(p, reinterpret_cast<uint16_t*>(d) + first, dp,
+    case 2: resize_h(p, simd_, reinterpret_cast<uint16_t*>(d) + first, dp,
                      reinterpret_cast<const uint16_t*>(s) + first, sp, height, step, peak()); break;
-    default: resize_h(p, reinterpret_cast<float*>(d), dp,
+    default: resize_h(p, simd_, reinterpret_cast<float*>(d), dp,
                       reinterpret_cast<const float*>(s), sp, height); break;
     }
   }
@@ -137,6 +142,7 @@ private:
 
   bool horizontal_;
   bool has_properties_ = false;
+  const ResampleKernel* const simd_;  // null: SSE2
   std::unique_ptr<Program> luma_, chroma_;
 };
 

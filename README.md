@@ -1,4 +1,4 @@
-# SplineResize v0.3（AviSynth+ 対応版、x64 / x86）
+# SplineResize v0.4（AviSynth+ 対応版、x64 / x86）
 
 [English](#english)
 
@@ -19,7 +19,7 @@ SplineResize(clip, width, height [, src_left, src_top, src_width, src_height, ta
 
 ## v0.2 からの変更点
 
-- MMX のインラインアセンブラと SoftWire を SSE2 の組み込み関数に置き換えました。
+- MMX のインラインアセンブラと SoftWire を、組み込み関数による SSE2・SSE4.1・AVX・AVX2＋FMA3 の処理に置き換えました。CPU に合わせて自動で選びます。配布している 32bit 版の DLL は v0.3 のままで、SSE2 だけを使います。
 - AviSynth+ 3.7.6 の色空間すべてに対応しました。YUV / YUVA（4:2:0、4:2:2、4:4:4、4:4:0、4:1:1、4:1:0）、Y、YA、平面 RGB(A) は 8〜16bit と 32bit float、ほかに RGB24/32/48/64 と YUY2 です。
 - AviSynth+ のマルチスレッド（MT_NICE_FILTER）とフレームプロパティに対応しました。
 - 元の画像がカーネルの幅より小さいとき、画像の外を読まないようにしました。
@@ -29,6 +29,8 @@ SplineResize(clip, width, height [, src_left, src_top, src_width, src_height, ta
 - **Spline100Resize / Spline144Resize**: 配布されていた 32bit DLL では、カーネルがそれぞれ 2 点・4 点で切れていました（ソースは正しく、DLL だけの不具合です）。本来の 10 点・12 点で計算するので、絵が変わります。
 - **SplineResize**: 8bit では同じ出力です。ただし `src_left=3.3` のような小数は倍精度で受け取るので、ごく一部の画素が 1 だけ変わることがあります。
 - RGB24 / RGB32 の横方向は、v0.2 と同じく端数を切り捨てます（他の形式は四捨五入）。
+
+AVX2 と FMA3 のある CPU では、10bit 以上と float の計算に FMA を使います。丸めが 1 回減るため、ほかの CPU と比べて整数ではごく一部の画素が 1 だけ、float では最後の桁が変わることがあります。8bit の出力はどの CPU でも同じです。
 
 色差の位置は v0.2 と同じく、輝度の中央にあるものとして扱います。
 
@@ -58,7 +60,8 @@ Wilbert Dijkhof's SplineResize v0.2, ported to 64-bit and 32-bit AviSynth+. This
 
 Unpack the zip from [Releases](https://github.com/DeepRegular/SplineResize/releases), then put `x64/SplineResize.dll` in `plugins64+`, or `x86/SplineResize.dll` in `plugins+` for 32-bit AviSynth+. No Visual C++ runtime is needed. The functions and arguments are the same as in v0.2 (see above).
 
-- SSE2 intrinsics replace the MMX inline assembly and SoftWire.
+- Intrinsics replace the MMX inline assembly and SoftWire. SSE2, SSE4.1, AVX or AVX2 with FMA3 is picked to suit the CPU. The 32-bit DLL in the release is still the one from v0.3, which only uses SSE2.
+- With AVX2 and FMA3, a few pixels may differ by 1 from other CPUs at 10 bits and above, and float may differ in the last digit. 8-bit output is the same on every CPU.
 - Every color space of AviSynth+ 3.7.6 is supported, at 8 to 16 bits and 32-bit float.
 - Multithreading (MT_NICE_FILTER) and frame properties are supported.
 - `Spline100Resize` and `Spline144Resize` look different from the v0.2 DLL. That DLL cut their kernels down to 2 and 4 points, although its source was correct; the full 10 and 12 points are used now.

@@ -15,11 +15,16 @@ case "$ARCH" in
   *) echo "usage: $0 [x64|x86]" >&2; exit 1 ;;
 esac
 mkdir -p "bin/$ARCH"
-clang --driver-mode=cl --target=$TARGET -fuse-ld=lld \
-  /nologo /std:c++17 /O2 /MT /EHsc /W4 /DNDEBUG "${FLAGS[@]}" /Iinclude/avisynth \
-  /imsvc "$XWIN/crt/include" /imsvc "$XWIN/sdk/include/ucrt" \
-  /imsvc "$XWIN/sdk/include/um" /imsvc "$XWIN/sdk/include/shared" \
-  src/*.cpp /LD "/Febin/$ARCH/SplineResize.dll" \
+CL=(clang --driver-mode=cl --target=$TARGET
+  /nologo /std:c++17 /O2 /MT /EHsc /W4 /DNDEBUG /clang:-ffp-contract=off "${FLAGS[@]}" /Iinclude/avisynth
+  /imsvc "$XWIN/crt/include" /imsvc "$XWIN/sdk/include/ucrt"
+  /imsvc "$XWIN/sdk/include/um" /imsvc "$XWIN/sdk/include/shared")
+# The loops once for each instruction set, see resample_simd.inl.
+"${CL[@]}" /clang:-msse4.1 /c src/resample_sse41.cpp /Foresample_sse41.obj
+"${CL[@]}" /clang:-mavx /c src/resample_avx.cpp /Foresample_avx.obj
+"${CL[@]}" /clang:-mavx2 /clang:-mfma /c src/resample_avx2.cpp /Foresample_avx2.obj
+"${CL[@]}" -fuse-ld=lld src/kernel.cpp src/plugin.cpp src/resample.cpp resample_{sse41,avx,avx2}.obj \
+  /LD "/Febin/$ARCH/SplineResize.dll" \
   /link "/libpath:$XWIN/crt/lib/$LIB" "/libpath:$XWIN/sdk/lib/ucrt/$LIB" \
   "/libpath:$XWIN/sdk/lib/um/$LIB" /noimplib
-rm -f ./*.obj
+[ -n "${KEEP_OBJ:-}" ] || rm -f ./*.obj
